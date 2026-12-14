@@ -1,0 +1,350 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Christmas Sleigh Run</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;display:grid;place-items:center;
+  background:radial-gradient(circle at top,#234d70,#071523 75%);
+  font-family:Arial,sans-serif;color:white;overflow:hidden
+}
+#game{
+  position:relative;width:min(960px,100vw);
+  aspect-ratio:8/5;background:#102d43;
+  border:3px solid #d9edf5;border-radius:16px;
+  overflow:hidden;box-shadow:0 20px 70px #0009
+}
+canvas{width:100%;height:100%;display:block}
+#overlay{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  justify-content:center;align-items:center;text-align:center;
+  padding:20px;background:#071523c9
+}
+h1{font-size:clamp(28px,6vw,54px);margin:0 0 12px;color:#ffe7a3}
+p{font-size:clamp(14px,2.4vw,19px);max-width:520px;line-height:1.5}
+button{
+  border:0;border-radius:12px;padding:13px 22px;margin:8px;
+  background:#c62835;color:white;font-size:17px;font-weight:bold;
+  cursor:pointer;box-shadow:0 5px 0 #761621
+}
+button:hover{filter:brightness(1.15);transform:translateY(-1px)}
+#sound{
+  position:absolute;right:12px;bottom:12px;
+  padding:9px 13px;font-size:14px;background:#173c52dd;
+  box-shadow:none;border:1px solid #ffffff66
+}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="canvas" width="960" height="600"></canvas>
+  <div id="overlay">
+    <h1 id="heading">🎄 Christmas Sleigh Run</h1>
+    <p id="message">Sammle Zuckerstangen, weiche Geschenken aus und bringe deinen Schlitten sicher zum Weihnachtsziel!</p>
+    <div id="choices">
+      <button onclick="startGame('santa')">🎅 Weihnachtsmann</button>
+      <button onclick="startGame('elf')">🧝 Elf</button>
+    </div>
+    <button id="restart" class="hidden" onclick="startGame(playerType)">Nochmal spielen</button>
+  </div>
+  <button id="sound" onclick="toggleSound()">🔔 Ton: An</button>
+</div>
+
+<script>
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const overlay=document.getElementById("overlay");
+const heading=document.getElementById("heading");
+const message=document.getElementById("message");
+const choices=document.getElementById("choices");
+const restart=document.getElementById("restart");
+
+const W=960,H=600;
+let running=false,playerType="santa",soundOn=true;
+let audio=null,lastTime=0,spawnTimer=0;
+let playerX=0,hearts=3,candies=0,distance=0;
+let objects=[],mode="menu",entryProgress=0;
+let invulnerable=0;
+
+function road(z){
+  const p=Math.max(0,Math.min(1,z/1100));
+  return {y:205+395*p,half:75+330*p};
+}
+function tone(freq=880,duration=.12){
+  if(!soundOn)return;
+  try{
+    audio=audio||new(window.AudioContext||window.webkitAudioContext)();
+    const osc=audio.createOscillator(),gain=audio.createGain();
+    osc.type="sine";osc.frequency.value=freq;
+    gain.gain.setValueAtTime(.08,audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+    osc.connect(gain);gain.connect(audio.destination);
+    osc.start();osc.stop(audio.currentTime+duration);
+  }catch(e){}
+}
+function toggleSound(){
+  soundOn=!soundOn;
+  document.getElementById("sound").textContent=soundOn?"🔔 Ton: An":"🔕 Ton: Aus";
+  if(soundOn)tone(880);
+}
+function startGame(type){
+  playerType=type;playerX=0;hearts=3;candies=0;
+  distance=0;objects=[];spawnTimer=0;invulnerable=0;
+  entryProgress=0;mode="playing";running=true;
+  overlay.classList.add("hidden");
+  lastTime=performance.now();
+  requestAnimationFrame(loop);
+}
+function endGame(win){
+  running=false;mode=win?"win":"over";
+  overlay.classList.remove("hidden");
+  heading.textContent=win?"🏆 Geschafft! Frohe Weihnachten!":"💔 Oh nein!";
+  message.textContent=win?
+    "Du hast den Kamin erreicht und bist sicher im Weihnachtsdorf angekommen!":
+    "Dein Schlitten hat zu viele Geschenke getroffen. Versuch es noch einmal!";
+  choices.classList.add("hidden");
+  restart.classList.remove("hidden");
+  tone(win?1040:220,.4);
+}
+function startEntry(){
+  mode="enter";entryProgress=0;
+  tone(660,.25);
+}
+function addObject(){
+  const candy=Math.random()<.48;
+  objects.push({
+    x:(Math.random()*1.5-0.75),
+    z:0,
+    type:candy?"candy":"gift",
+    spin:Math.random()*6
+  });
+}
+function movePlayer(clientX){
+  const rect=canvas.getBoundingClientRect();
+  const x=(clientX-rect.left)/rect.width;
+  playerX=Math.max(-.88,Math.min(.88,(x-.5)*2));
+}
+canvas.addEventListener("pointermove",e=>{
+  if(mode==="playing")movePlayer(e.clientX);
+});
+canvas.addEventListener("pointerdown",e=>{
+  if(mode==="playing")movePlayer(e.clientX);
+});
+window.addEventListener("keydown",e=>{
+  if(mode!=="playing")return;
+  if(e.key==="ArrowLeft"||e.key==="a")playerX=Math.max(-.88,playerX-.12);
+  if(e.key==="ArrowRight"||e.key==="d")playerX=Math.min(.88,playerX+.12);
+});
+
+function background(){
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,"#102d50");sky.addColorStop(1,"#a9d8e8");
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+  // Sterne und Schneeflocken
+  ctx.fillStyle="#fff";
+  for(let i=0;i<75;i++){
+    const x=(i*137)%W,y=(i*71)%190;
+    ctx.globalAlpha=.35+(i%5)*.12;
+    ctx.fillRect(x,y,2,2);
+  }
+  ctx.globalAlpha=1;
+
+  // Symmetrische Wälder
+  for(let side of [-1,1]){
+    for(let i=0;i<12;i++){
+      const y=210+i*38;
+      const scale=.25+i*.085;
+      const x=W/2+side*(155+i*34);
+      drawTree(x,y,scale);
+    }
+  }
+
+  // Straße mit perspektivischen Rändern
+  const top=road(1100),bottom=road(0);
+  ctx.fillStyle="#f7fbff";
+  ctx.beginPath();
+  ctx.moveTo(W/2-top.half,top.y);
+  ctx.lineTo(W/2+top.half,top.y);
+  ctx.lineTo(W/2+bottom.half,bottom.y);
+  ctx.lineTo(W/2-bottom.half,bottom.y);
+  ctx.closePath();ctx.fill();
+
+  ctx.fillStyle="#718fa0";
+  ctx.beginPath();
+  ctx.moveTo(W/2-top.half+9,top.y);
+  ctx.lineTo(W/2+top.half-9,top.y);
+  ctx.lineTo(W/2+bottom.half-12,bottom.y);
+  ctx.lineTo(W/2-bottom.half+12,bottom.y);
+  ctx.closePath();ctx.fill();
+
+  // Schneestreifen auf der Fahrbahn
+  for(let i=0;i<14;i++){
+    const z=(i*95+distance*1.5)%1100;
+    const r=road(z),w=3+z/100;
+    ctx.fillStyle="#eaf7fc";
+    ctx.fillRect(W/2-w/2,r.y,w,2+z/180);
+  }
+}
+function drawTree(x,y,s){
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  ctx.fillStyle="#593c2e";ctx.fillRect(-7,0,14,30);
+  for(let j=0;j<3;j++){
+    ctx.fillStyle=j%2?"#14533f":"#17694b";
+    ctx.beginPath();
+    ctx.moveTo(0,-95+j*28);
+    ctx.lineTo(-42,10+j*22);
+    ctx.lineTo(42,10+j*22);
+    ctx.closePath();ctx.fill();
+  }
+  ctx.fillStyle="#f5fbff";
+  ctx.beginPath();ctx.arc(-14,-42,5,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function drawSleigh(x,y,scale=1){
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+
+  // Kufen
+  ctx.strokeStyle="#f5c45c";ctx.lineWidth=7;
+  ctx.lineCap="round";
+  ctx.beginPath();ctx.moveTo(-68,5);ctx.quadraticCurveTo(-40,25,0,17);
+  ctx.quadraticCurveTo(45,25,68,5);ctx.stroke();
+
+  // Schlittenkörper
+  ctx.fillStyle="#b51f32";
+  ctx.beginPath();ctx.moveTo(-63,-13);ctx.lineTo(58,-13);
+  ctx.lineTo(43,13);ctx.lineTo(-45,13);ctx.closePath();ctx.fill();
+  ctx.strokeStyle="#f6c65c";ctx.lineWidth=5;ctx.stroke();
+
+  // Sitz
+  ctx.fillStyle="#6e1d2b";ctx.fillRect(-34,-43,68,29);
+
+  // Figur
+  ctx.fillStyle=playerType==="santa"?"#c51d2d":"#1d9a64";
+  ctx.beginPath();ctx.arc(0,-60,24,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#f1c6a0";
+  ctx.beginPath();ctx.arc(0,-63,15,0,Math.PI*2);ctx.fill();
+
+  if(playerType==="santa"){
+    ctx.fillStyle="#fff";ctx.beginPath();
+    ctx.arc(0,-48,17,0,Math.PI);ctx.fill();
+    ctx.fillStyle="#e22";ctx.beginPath();
+    ctx.moveTo(-22,-80);ctx.lineTo(0,-112);ctx.lineTo(22,-80);
+    ctx.closePath();ctx.fill();
+    ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(0,-111,6,0,7);ctx.fill();
+  }else{
+    ctx.fillStyle="#20a66b";
+    ctx.beginPath();ctx.moveTo(-24,-75);ctx.lineTo(0,-112);
+    ctx.lineTo(24,-75);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#f5d16d";
+    ctx.beginPath();ctx.arc(0,-112,5,0,7);ctx.fill();
+  }
+  ctx.restore();
+}
+function drawObjects(){
+  for(const o of objects){
+    const r=road(o.z);
+    const x=W/2+o.x*(r.half-25);
+    const scale=.16+o.z/500;
+    ctx.save();ctx.translate(x,r.y);ctx.scale(scale,scale);
+    if(o.type==="gift"){
+      ctx.fillStyle="#d72d3d";ctx.fillRect(-23,-35,46,35);
+      ctx.fillStyle="#f6d05f";ctx.fillRect(-5,-35,10,35);
+      ctx.fillRect(-23,-22,46,7);
+      ctx.fillStyle="#f6d05f";
+      ctx.beginPath();ctx.ellipse(-8,-39,9,5,-.4,0,7);ctx.ellipse(8,-39,9,5,.4,0,7);ctx.fill();
+    }else{
+      ctx.strokeStyle="#fff";ctx.lineWidth=12;
+      ctx.beginPath();ctx.moveTo(0,-8);ctx.bezierCurveTo(-25,-35,25,-48,0,-70);ctx.stroke();
+      ctx.strokeStyle="#d32635";ctx.lineWidth=13;
+      ctx.beginPath();ctx.moveTo(0,-8);ctx.bezierCurveTo(-25,-35,25,-48,0,-70);ctx.stroke();
+      ctx.strokeStyle="#fff";ctx.lineWidth=5;
+      ctx.beginPath();ctx.moveTo(0,-8);ctx.bezierCurveTo(-25,-35,25,-48,0,-70);ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+function drawHUD(){
+  // Herzen oben links
+  for(let i=0;i<3;i++){
+    ctx.font="36px Arial";ctx.textAlign="left";
+    ctx.fillStyle=i<hearts?"#ff4054":"#53616b";
+    ctx.fillText("♥",22+i*43,48);
+  }
+  // Bonbon-Zähler oben rechts
+  ctx.textAlign="right";ctx.font="bold 25px Arial";
+  ctx.fillStyle="#fff";ctx.fillText("🍬 "+candies,W-24,43);
+}
+function drawEntry(dt){
+  entryProgress+=dt/3.2;
+  const t=Math.min(1,entryProgress);
+  background();
+
+  // Kamin wächst aus dem Horizont und kommt näher
+  const scale=1+t*5.2;
+  ctx.save();ctx.translate(W/2,300);ctx.scale(scale,scale);
+  ctx.fillStyle="#9b3d2c";ctx.fillRect(-65,-65,130,130);
+  ctx.fillStyle="#4a2020";ctx.fillRect(-42,-55,84,95);
+  ctx.fillStyle="#e5b7a0";ctx.fillRect(-55,-75,110,15);
+  ctx.fillStyle="#51231e";ctx.fillRect(-30,-45,60,78);
+  ctx.restore();
+
+  // Schlitten fährt sichtbar in die Kaminöffnung
+  const sx=W/2-playerX*100*(1-t);
+  const sy=450-t*210;
+  drawSleigh(sx,sy,1.05*(1-t*.55));
+
+  if(t>=1){
+    endGame(true);
+  }
+}
+function render(dt){
+  if(mode==="enter"){drawEntry(dt);drawHUD();return;}
+  background();
+  drawObjects();
+  if(invulnerable<=0||Math.floor(performance.now()/100)%2===0){
+    drawSleigh(W/2+playerX*270,505,1.05);
+  }
+  drawHUD();
+}
+function loop(now){
+  if(!running)return;
+  const dt=Math.min((now-lastTime)/1000,.04);
+  lastTime=now;
+
+  if(mode==="playing"){
+    distance+=dt*240;
+    spawnTimer+=dt;
+    invulnerable=Math.max(0,invulnerable-dt);
+    if(spawnTimer>.85){addObject();spawnTimer=0;}
+
+    for(const o of objects)o.z+=dt*340;
+    for(let i=objects.length-1;i>=0;i--){
+      const o=objects[i];
+      if(o.z>850){
+        objects.splice(i,1);continue;
+      }
+      if(o.z>710&&o.z<790&&Math.abs(o.x-playerX)<.22){
+        if(o.type==="candy"){
+          candies++;tone(1050,.1);
+          objects.splice(i,1);
+        }else if(invulnerable<=0){
+          hearts--;invulnerable=1.2;tone(180,.2);
+          objects.splice(i,1);
+          if(hearts<=0){endGame(false);return;}
+        }
+      }
+    }
+    if(distance>8500){startEntry();}
+  }
+  render(dt);
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
